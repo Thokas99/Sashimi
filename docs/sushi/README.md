@@ -1,6 +1,6 @@
 # Shared Sushi preview size
 
-The optional patch for Sushi 51.2 makes PDFs, images, tables and other previews open in a 4:5 portrait window that fits within 85% of the monitor’s height and the available width. Manual resizing and fullscreen remain available. When you resize a built-in text preview, its font scales with the window. Sashimi's installer manages its table plugin only.
+The optional patch for Sushi 51.2 uses a 5:6 portrait window for text and tables. PDF windows follow the first page’s proportions. Images use Sushi’s original scale-down behavior with an 85% limit on both monitor dimensions. SVGs target up to 25% above their natural size within the same limits. Other previews target up to 85% of monitor height and fit within the available width, subject to Sushi’s minimum window size. Manual resizing and fullscreen remain available. When you resize a built-in text preview, its font scales with the window. Sashimi's installer manages its table plugin only.
 
 For the Sushi 51.2 Flatpak, apply the patch from the repository root with:
 

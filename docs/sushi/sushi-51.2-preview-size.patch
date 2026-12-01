@@ -1,17 +1,26 @@
 --- mainWindow.js
 +++ mainWindow.js
-@@ -28,8 +28,8 @@
+@@ -13,6 +13,8 @@
+
+ import {ErrorRenderer} from '../viewers/error.js';
+ import {FallbackRenderer} from '../viewers/fallback.js';
++import {Klass as ImageRenderer} from '../viewers/image.js';
++import {Klass as PdfRenderer} from '../viewers/pdf.js';
+ import {HoverManager} from '../util/hoverManager.js';
+ import {RendererWrapper} from '../widgets/rendererWrapper.js';
+ import {selectRenderer} from './rendererSelector.js';
+@@ -28,8 +30,8 @@
 
  const MIN_WIDTH = 340;
  const MIN_HEIGHT = 294;
 -const WINDOW_MAX_PERCENT_W = 0.5;
 -const WINDOW_MAX_PERCENT_H = 0.5;
 +// shortcut: this copy tracks Sushi 51.2; refresh it if upstream changes MainWindow.
-+const PREVIEW_MAX_HEIGHT_FRACTION = 0.85;
++const PREVIEW_MONITOR_FRACTION = 0.85;
  const ACCEPTABLE_USER_ACTION_DELAY_IN_MS = 200;
 
  export class MainWindow extends Adw.ApplicationWindow {
-@@ -174,30 +174,33 @@
+@@ -174,30 +176,73 @@
      }
 
      /** @returns {[number, number]} */
@@ -38,29 +47,96 @@
 -            Math.floor(geometry.width * WINDOW_MAX_PERCENT_W),
 -            Math.floor(geometry.height * WINDOW_MAX_PERCENT_H),
 -        ];
-+        const units = Math.floor(Math.min(
-+            geometry.width / 4,
-+            geometry.height * PREVIEW_MAX_HEIGHT_FRACTION / 5,
-+        ));
-+        return [units * 4, units * 5];
++        const maxHeight = Math.floor(geometry.height * PREVIEW_MONITOR_FRACTION);
++        const renderer = this.#renderer;
++        let aspect;
++        if (renderer instanceof ImageRenderer) {
++            const [, titlebarHeight] = this._titlebar.measure(Gtk.Orientation.VERTICAL, -1);
++            return [Math.floor(geometry.width * PREVIEW_MONITOR_FRACTION),
++                Math.max(1, maxHeight - titlebarHeight)];
++        }
++
++        if (renderer instanceof PdfRenderer) {
++            const document = renderer._model.get_document();
++            if (document?.get_n_pages() > 0) {
++                const [pageWidth, pageHeight] = document.get_page_size(0);
++                const pageAspect = pageWidth / pageHeight;
++                if (Number.isFinite(pageAspect) && pageAspect > 0)
++                    aspect = pageAspect;
++            }
++        }
++
++        if (aspect === undefined)
++            return fitPreview(geometry.width, maxHeight, 5 / 6, 0);
++
++        const [, titlebarHeight] = this._titlebar.measure(Gtk.Orientation.VERTICAL, -1);
++        return fitPreview(geometry.width, maxHeight, aspect, titlebarHeight);
      };
 
++    #isSvgPreview() {
++        return this.#renderer instanceof ImageRenderer &&
++            this.#fileInfo?.get_content_type() === 'image/svg+xml';
++    }
++
      _resizeWindow() {
          if (this.#scaledByUser)
              return;
 
 -        const [_, nat] = this.get_preferred_size();
 -        this.#setDefaultSize(nat.width, nat.height);
-+        const [width, height] = this.#getPreviewSize();
-+        this.#setDefaultSize(width, height);
++        if (this.#isSvgPreview()) {
++            const image = this.#renderer;
++            const [, naturalWidth] = image.measure(Gtk.Orientation.HORIZONTAL, -1);
++            const [, naturalHeight] = image.measure(Gtk.Orientation.VERTICAL, -1);
++            const [maxWidth, maxContentHeight] = this.#getPreviewSize();
++            const [, titlebarHeight] = this._titlebar.measure(Gtk.Orientation.VERTICAL, -1);
++            const [width, height] = fitSvg(
++                naturalWidth, naturalHeight, maxWidth, maxContentHeight, titlebarHeight,
++            );
++            this.#setDefaultSize(width, height);
++        } else if (this.#renderer instanceof ImageRenderer) {
++            // Sushi's scaled renderer measures the image within the monitor bounds.
++            const [_, natural] = this.get_preferred_size();
++            this.#setDefaultSize(natural.width, natural.height);
++        } else {
++            const [width, height] = this.#getPreviewSize();
++            this.#setDefaultSize(width, height);
++        }
      }
 
      #checkScaledByUser = () => {
-@@ -292,7 +295,7 @@
+@@ -292,7 +337,13 @@
      #embedRenderer() {
          this.#spinnerDelayId.remove();
 
 -        const stackWidget = new RendererWrapper(this.#renderer, this.#getMaxSize, this._hoverManager);
++        if (this.#isSvgPreview()) {
++            this.#renderer.set_content_fit(Gtk.ContentFit.CONTAIN);
++            this.#renderer.set_halign(Gtk.Align.FILL);
++            this.#renderer.set_valign(Gtk.Align.FILL);
++        }
++
 +        const stackWidget = new RendererWrapper(this.#renderer, this.#getPreviewSize, this._hoverManager);
          this._mainStack.add_child(stackWidget);
          this.#setDisplayedWidget(stackWidget);
+
+@@ -366,3 +417,19 @@
+         this._hoverManager.setFullscreened(!fullscreened);
+     }
+ }
++
++function fitPreview(maxWidth, maxHeight, aspect, titlebarHeight) {
++    const contentHeight = Math.min(Math.max(1, maxHeight - titlebarHeight), maxWidth / aspect);
++    return [
++        Math.max(MIN_WIDTH, Math.floor(contentHeight * aspect)),
++        Math.max(MIN_HEIGHT, Math.floor(contentHeight) + titlebarHeight),
++    ];
++}
++
++function fitSvg(width, height, maxWidth, maxHeight, titlebarHeight) {
++    const scale = Math.min(1.25, maxWidth / width, maxHeight / height);
++    return [
++        Math.max(MIN_WIDTH, Math.floor(width * scale)),
++        Math.max(MIN_HEIGHT, Math.floor(height * scale) + titlebarHeight),
++    ];
++}

@@ -1,6 +1,7 @@
 # Local assistant and code graph data
 .gitnexus/
 .claude/
+.superpowers/
 CLAUDE.md
 repomix-output.xml
 

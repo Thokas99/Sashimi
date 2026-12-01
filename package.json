@@ -1,6 +1,6 @@
 {
   "name": "sashimi",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Lightweight, native GTK4 data previews for GNOME Sushi.",
   "private": true,
   "type": "module",

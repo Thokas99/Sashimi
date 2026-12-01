@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.2
+
+- Open text and tables in a 5:6 portrait window.
+- Fit PDF previews to the first page’s proportions.
+- Keep raster images within 85% of the monitor in both dimensions and give SVG previews a modest size boost within the same limits.
+
 ## 0.0.1
 
 - Rebuilt as Sashimi: a GTK4-only Sushi 51+ plugin with one shared renderer for delimited and genomic tables.

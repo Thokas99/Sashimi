@@ -1,0 +1,48 @@
+--- text.js
++++ text.js
+@@ -8,6 +8,7 @@
+ import Gio from 'gi://Gio';
+ import GLib from 'gi://GLib';
+ import GObject from 'gi://GObject';
++import Gtk from 'gi://Gtk';
+ import GtkSource from 'gi://GtkSource';
+
+ import {Renderer} from '../core/renderer.js';
+@@ -31,6 +32,38 @@
+         this._view.buffer = buffer;
+         this._view.showLineNumbers = !!buffer.language;
+
++        const font = new Gtk.CssProvider();
++        this._view.get_style_context().add_provider(font, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
++        let fontSize = 0;
++        const resizeText = window => {
++            const width = window.defaultWidth;
++            const height = window.defaultHeight;
++            if (width <= 0 || height <= 0)
++                return;
++
++            const scale = Math.min(width / 800, height / 450);
++            const nextSize = Math.max(12, Math.min(28, Math.round(14 * scale)));
++            if (nextSize !== fontSize) {
++                font.load_from_string(`textview { font-size: ${nextSize}px; }`);
++                fontSize = nextSize;
++            }
++        };
++        let disconnectResize;
++        this.connect('realize', () => {
++            const window = this.get_root();
++            const widthChanged = window.connect('notify::default-width', resizeText);
++            const heightChanged = window.connect('notify::default-height', resizeText);
++            disconnectResize = () => {
++                window.disconnect(widthChanged);
++                window.disconnect(heightChanged);
++            };
++            resizeText(window);
++        });
++        this.connect('unrealize', () => {
++            disconnectResize?.();
++            disconnectResize = null;
++        });
++
+         this.markReady();
+     }

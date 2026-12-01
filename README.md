@@ -6,7 +6,7 @@ A lightweight GTK4 plugin that brings structured data previews to GNOME Sushi. S
 
 **Fewer features. One renderer. Zero additional runtime dependencies.**
 
-[![CI](https://github.com/Thokas99/Sushi-Bioinfo-Preview/actions/workflows/ci.yml/badge.svg)](https://github.com/Thokas99/Sushi-Bioinfo-Preview/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/Thokas99/Sushi-Bioinfo-Preview)](LICENSE)
+[![CI](https://github.com/Thokas99/Sashimi/actions/workflows/ci.yml/badge.svg)](https://github.com/Thokas99/Sashimi/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/Thokas99/Sashimi)](LICENSE)
 
 ## Supported formats
 
@@ -20,14 +20,14 @@ A lightweight GTK4 plugin that brings structured data previews to GNOME Sushi. S
 Sashimi requires GNOME Sushi 51 or newer and `shared-mime-info`. Installation is user-level and supports the native Sushi plugin directory and the Sushi Flatpak.
 
 ```sh
-git clone https://github.com/Thokas99/Sushi-Bioinfo-Preview.git sashimi
+git clone https://github.com/Thokas99/Sashimi.git sashimi
 cd sashimi
 bash install.sh
 ```
 
 Remove it with `bash uninstall.sh`. Restart Sushi after installing or removing the plugin.
 
-Sushi 51.2 Flatpak users can apply the [shared preview size patch](docs/sushi/README.md) to open all previews at 70% of the monitor’s width and height.
+Sushi 51.2 Flatpak users can apply the [shared preview size patch](docs/sushi/README.md) to open all previews at 50% of the monitor’s width and height.
 
 ## Preview limits
 

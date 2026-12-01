@@ -7,7 +7,7 @@
 -const WINDOW_MAX_PERCENT_W = 0.5;
 -const WINDOW_MAX_PERCENT_H = 0.5;
 +// shortcut: this copy tracks Sushi 51.2; refresh it if upstream changes MainWindow.
-+const WINDOW_MONITOR_FRACTION = 0.70;
++const WINDOW_MONITOR_FRACTION = 0.50;
  const ACCEPTABLE_USER_ACTION_DELAY_IN_MS = 200;
 
  export class MainWindow extends Adw.ApplicationWindow {

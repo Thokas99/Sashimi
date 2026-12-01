@@ -7,11 +7,11 @@
 -const WINDOW_MAX_PERCENT_W = 0.5;
 -const WINDOW_MAX_PERCENT_H = 0.5;
 +// shortcut: this copy tracks Sushi 51.2; refresh it if upstream changes MainWindow.
-+const WINDOW_MONITOR_FRACTION = 0.50;
++const PREVIEW_MAX_HEIGHT_FRACTION = 0.85;
  const ACCEPTABLE_USER_ACTION_DELAY_IN_MS = 200;
 
  export class MainWindow extends Adw.ApplicationWindow {
-@@ -174,21 +174,23 @@
+@@ -174,30 +174,33 @@
      }
 
      /** @returns {[number, number]} */
@@ -34,15 +34,18 @@
 -            geometry.height = 800;
 +            geometry.height = 900;
 
-         return [
+-        return [
 -            Math.floor(geometry.width * WINDOW_MAX_PERCENT_W),
 -            Math.floor(geometry.height * WINDOW_MAX_PERCENT_H),
-+            Math.floor(geometry.width * WINDOW_MONITOR_FRACTION),
-+            Math.floor(geometry.height * WINDOW_MONITOR_FRACTION),
-         ];
+-        ];
++        const units = Math.floor(Math.min(
++            geometry.width / 4,
++            geometry.height * PREVIEW_MAX_HEIGHT_FRACTION / 5,
++        ));
++        return [units * 4, units * 5];
      };
 
-@@ -196,8 +198,8 @@
+     _resizeWindow() {
          if (this.#scaledByUser)
              return;
 
@@ -53,7 +56,7 @@
      }
 
      #checkScaledByUser = () => {
-@@ -292,7 +294,7 @@
+@@ -292,7 +295,7 @@
      #embedRenderer() {
          this.#spinnerDelayId.remove();
 

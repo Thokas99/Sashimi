@@ -27,7 +27,7 @@ bash install.sh
 
 Remove it with `bash uninstall.sh`. Restart Sushi after installing or removing the plugin.
 
-Sushi 51.2 Flatpak users can apply the [shared preview size patch](docs/sushi/README.md) to open all previews at 50% of the monitor’s width and height.
+Sushi 51.2 Flatpak users can apply the [shared preview size patch](docs/sushi/README.md) to open all previews in a wider 4:5 portrait window.
 
 ## Preview limits
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-sashimi-bed">
+    <comment>Genomic interval table</comment>
+    <sub-class-of type="text/plain"/>
+    <glob weight="80" pattern="*.bed"/>
+    <glob weight="80" pattern="*.bedgraph"/>
+    <glob weight="80" pattern="*.narrowPeak"/>
+    <glob weight="80" pattern="*.broadPeak"/>
+  </mime-type>
+  <mime-type type="text/x-sashimi-gff">
+    <comment>Genomic annotation table</comment>
+    <sub-class-of type="text/plain"/>
+    <glob weight="80" pattern="*.gff"/>
+    <glob weight="80" pattern="*.gff3"/>
+    <glob weight="80" pattern="*.gtf"/>
+  </mime-type>
+  <mime-type type="text/x-sashimi-vcf">
+    <comment>Variant table</comment>
+    <sub-class-of type="text/plain"/>
+    <glob weight="80" pattern="*.vcf"/>
+  </mime-type>
+</mime-info>

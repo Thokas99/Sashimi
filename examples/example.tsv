@@ -1,5 +1,5 @@
-cell_id	sample_id	cell_type	nCount_RNA	percent.mt
-AAAC-1	PBMC_01	CD14_Monocyte	4862	3.2
-AAAG-1	PBMC_01	CD4_T	3280	2.1
-AAAT-1	PBMC_02	NK	2890	4.0
-AACG-1	PBMC_02	B_cell	3844	1.7
+record_id	run_id	category	count	rate
+record_demo_01	run_demo_a	category_alpha	4862	3.2
+record_demo_02	run_demo_a	category_beta	3280	2.1
+record_demo_03	run_demo_b	category_gamma	2890	4.0
+record_demo_04	run_demo_b	category_delta	3844	1.7

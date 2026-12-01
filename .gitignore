@@ -1,37 +1,22 @@
-# Local GitNexus/assistant state
+# Local assistant and code graph data
 .gitnexus/
 .claude/
 CLAUDE.md
 repomix-output.xml
+
+# Development output
+node_modules/
+coverage/
+*.log
 
 # Local secrets and environment files
 .env
 .env.*
 !.env.example
 
-# Dependencies and test output
-node_modules/
-coverage/
-.nyc_output/
-npm-debug.log*
-
-# Python caches and environments
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.venv/
-venv/
-
-# Editor, temporary, and operating-system files
+# Editor and operating system files
 *~
 *.swp
-*.swo
 *.tmp
-*.orig
-*.rej
-*.log
 .DS_Store
 Thumbs.db
-Desktop.ini

@@ -1,120 +1,176 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
 APP=org.gnome.NautilusPreviewer
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-HOST_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
-command -v flatpak >/dev/null || { echo 'Flatpak is required' >&2; exit 1; }
-flatpak info "$APP" >/dev/null 2>&1 || { echo "Sushi Flatpak not installed: $APP" >&2; exit 1; }
-VERSION="$(flatpak list --app --columns=application,version | awk -v app="$APP" '$1 == app {print $2; exit}')"
-if [[ ! "$VERSION" =~ ^([0-9]+) ]]; then echo "Cannot determine Sushi version: $VERSION" >&2; exit 1; fi
-MAJOR="${BASH_REMATCH[1]}"
-(( MAJOR >= 46 )) || { echo "Unsupported Sushi version: $VERSION" >&2; exit 1; }
-command -v update-mime-database >/dev/null || { echo 'Install shared-mime-info (update-mime-database)' >&2; exit 1; }
-if (( MAJOR >= 51 )); then SLOT=plugins-1; SERIES=51; OLD_SLOT=viewers
-else SLOT=viewers; SERIES=50; OLD_SLOT=plugins-1
-fi
-DATA="$HOME/.var/app/$APP/data/sushi"
-TARGET="$DATA/$SLOT"
-OLD_TARGET="$DATA/$OLD_SLOT"
-BACKUP="$DATA/bioinfo-preview-backup"
-for part in table document; do
-  source="$ROOT/dist/bioinfo-$part-$SERIES.js"
-  [[ -s "$source" ]] || { echo "Run python3 build.py (missing $source)" >&2; exit 1; }
+HOST_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+[[ "$HOST_DATA" == /* ]] || { echo 'XDG_DATA_HOME must be an absolute path.' >&2; exit 1; }
+command -v update-mime-database >/dev/null || {
+  echo 'Install shared-mime-info (update-mime-database) first.' >&2; exit 1;
+}
+
+SOURCES=(
+  "$ROOT/src/sashimi.js"
+  "$ROOT/src/sashimi-data-preview/renderer.js"
+  "$ROOT/src/sashimi-data-preview/parser.js"
+  "$ROOT/src/sashimi-data-preview/formats.js"
+)
+PLUGIN_FILES=(
+  sashimi-data-preview.js
+  sashimi-data-preview/renderer.js
+  sashimi-data-preview/parser.js
+  sashimi-data-preview/formats.js
+)
+for source in "${SOURCES[@]}" "$ROOT/mime/sashimi.xml"; do
+  [[ -s "$source" ]] || { echo "Missing Sashimi source: $source" >&2; exit 1; }
 done
-[[ -s "$ROOT/mime/sushi-bioinfo-preview.xml" ]] || { echo "Missing MIME definition: $ROOT/mime/sushi-bioinfo-preview.xml" >&2; exit 1; }
-mkdir -p "$TARGET" "$BACKUP"
-ACTIVE_INSTALL=0
-if [[ -s "$BACKUP/.installed" ]] || { [[ ! -e "$BACKUP/.uninstalled" ]] && compgen -G "$BACKUP/*" >/dev/null; }; then
-  ACTIVE_INSTALL=1
-fi
-for part in table document; do
-  dest="$TARGET/lab-$part-preview.js"
-  source="$ROOT/dist/bioinfo-$part-$SERIES.js"
-  # Preserve only the initial state for uninstall, never overwrite the backup.
-  saved="$BACKUP/$SLOT-lab-$part-preview.js"
-  if (( ACTIVE_INSTALL == 0 )); then rm -f -- "$saved"; fi
-  if [[ ( -f "$dest" || -L "$dest" ) && ( $ACTIVE_INSTALL == 0 || ( ! -e "$saved" && ! -L "$saved" ) ) ]]; then
-    cp -pP -- "$dest" "$saved"
-  fi
-  rm -f -- "$dest"
-  install -m 0644 "$source" "$dest"
-done
-# Remove the inactive Sushi plugin copies while preserving their initial state.
-for part in table document; do
-  stale="$OLD_TARGET/lab-$part-preview.js"
-  saved="$BACKUP/$OLD_SLOT-lab-$part-preview.js"
-  if (( ACTIVE_INSTALL == 0 )); then rm -f -- "$saved"; fi
-  if [[ -f "$stale" || -L "$stale" ]]; then
-    if (( ACTIVE_INSTALL == 0 )) || [[ ! -e "$saved" && ! -L "$saved" ]]; then cp -pP -- "$stale" "$saved"; fi
-    rm -f -- "$stale"
-  fi
-done
-# Retire the old Office extraction plugin and retain any pre-install file.
-for slot in "$SLOT" "$OLD_SLOT"; do
-  obsolete="$DATA/$slot/lab-office-preview.js"
-  saved="$BACKUP/$slot-lab-office-preview.js"
-  if (( ACTIVE_INSTALL == 0 )); then rm -f -- "$saved"; fi
-  if [[ -f "$obsolete" || -L "$obsolete" ]]; then
-    if (( ACTIVE_INSTALL )); then
-      expected="$(awk '$1 == "lab-office-preview.js" {print $2; exit}' "$BACKUP/.installed" 2>/dev/null || true)"
-      actual="$(sha256sum -- "$obsolete" | awk '{print $1}')"
-      if [[ "$slot" == "$SLOT" && -n "$expected" && "$actual" == "$expected" ]]; then
-        rm -f -- "$obsolete"
-      fi
-      continue
+
+STATE_ROOT="$HOST_DATA/sashimi"
+STATE="$STATE_ROOT/installed"
+BACKUP="$STATE_ROOT/backup"
+KIND=''
+ACTIVE=0
+if [[ -s "$STATE" ]]; then
+  KIND="$(awk '$1 == "kind" {print $2; exit}' "$STATE")"
+  [[ "$KIND" == flatpak || "$KIND" == native ]] || {
+    echo "Invalid Sashimi installation record: $STATE" >&2; exit 1;
+  }
+  ACTIVE=1
+  if [[ "$KIND" == flatpak ]]; then
+    if ! command -v flatpak >/dev/null || ! flatpak info "$APP" >/dev/null 2>&1; then
+      echo 'Recorded Flatpak Sushi installation is no longer available.' >&2
+      exit 1
     fi
-    cp -pP -- "$obsolete" "$saved"
-    rm -f -- "$obsolete"
+    version="$(flatpak list --app --columns=application,version 2>/dev/null |
+      awk -v app="$APP" '$1 == app {print $2; exit}')"
+    if ! [[ "$version" =~ ^([0-9]+) ]] || (( BASH_REMATCH[1] < 51 )); then
+      echo 'Sashimi requires Sushi 51 or newer; the recorded Flatpak is incompatible.' >&2
+      exit 1
+    fi
+  else
+    native_api=0
+    if command -v sushi >/dev/null && command -v gresource >/dev/null; then
+      IFS=: read -r -a dataDirs <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+      for dataDir in "${dataDirs[@]}"; do
+        [[ -n "$dataDir" ]] || continue
+        resource="$dataDir/sushi/org.gnome.NautilusPreviewer.src.gresource"
+        if [[ -f "$resource" ]] && gresource list "$resource" 2>/dev/null |
+            grep -Fxq '/org/gnome/NautilusPreviewer/plugin-api-1.js'; then
+          native_api=1
+          break
+        fi
+      done
+    fi
+    if [[ "$native_api" != 1 ]]; then
+      echo 'Recorded native Sushi installation no longer exposes plugin-api-1.' >&2
+      exit 1
+    fi
   fi
-done
-# Use one XML at a time; the v7 MIME registration must not compete with v8.
-for scope in host flatpak; do
-  if [[ "$scope" == host ]]; then base="$HOST_DATA_DIR/mime"; else base="$HOME/.var/app/$APP/data/mime"; fi
-  mkdir -p "$base/packages"
-  old="$base/packages/sushi-lab-preview.xml"
-  target="$base/packages/sushi-bioinfo-preview.xml"
-  saved="$BACKUP/$scope-legacy-mime.xml"
-  if (( ACTIVE_INSTALL == 0 )); then rm -f -- "$saved"; fi
-  if [[ -f "$old" || -L "$old" ]]; then
-    if (( ACTIVE_INSTALL == 0 )) || [[ ! -e "$saved" && ! -L "$saved" ]]; then cp -pP -- "$old" "$saved"; fi
-    rm -- "$old"
+else
+  if command -v flatpak >/dev/null && flatpak info "$APP" >/dev/null 2>&1; then
+    version="$(flatpak list --app --columns=application,version 2>/dev/null |
+      awk -v app="$APP" '$1 == app {print $2; exit}')"
+    if [[ "$version" =~ ^([0-9]+) ]] && (( BASH_REMATCH[1] >= 51 )); then
+      KIND=flatpak
+    fi
   fi
-  saved="$BACKUP/$scope-existing-mime.xml"
-  if (( ACTIVE_INSTALL == 0 )); then rm -f -- "$saved"; fi
-  if [[ ( -f "$target" || -L "$target" ) && ( $ACTIVE_INSTALL == 0 || ( ! -e "$saved" && ! -L "$saved" ) ) ]]; then
-    cp -pP -- "$target" "$saved"
+  if [[ -z "$KIND" ]] && command -v sushi >/dev/null && command -v gresource >/dev/null; then
+    IFS=: read -r -a dataDirs <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    for dataDir in "${dataDirs[@]}"; do
+      [[ -n "$dataDir" ]] || continue
+      resource="$dataDir/sushi/org.gnome.NautilusPreviewer.src.gresource"
+      if [[ -f "$resource" ]] && gresource list "$resource" 2>/dev/null |
+          grep -Fxq '/org/gnome/NautilusPreviewer/plugin-api-1.js'; then
+        KIND=native
+        break
+      fi
+    done
   fi
-  rm -f -- "$target"
-  install -m 0644 "$ROOT/mime/sushi-bioinfo-preview.xml" "$target"
-  update-mime-database "$base"
-done
-# Remove only the known v7 helper (never execute or replace host utilities).
-LEGACY="$HOME/.local/share/sushi-lab-preview/office-pdf-host.py"
-if (( ACTIVE_INSTALL == 0 )); then rm -f -- "$BACKUP/legacy-office-pdf-host.py"; fi
-if [[ -f "$LEGACY" ]] && grep -q 'sushi-lab-lo' "$LEGACY"; then
-  if (( ACTIVE_INSTALL == 0 )) || [[ ! -e "$BACKUP/legacy-office-pdf-host.py" && ! -L "$BACKUP/legacy-office-pdf-host.py" ]]; then
-    cp -pP -- "$LEGACY" "$BACKUP/legacy-office-pdf-host.py"
-  fi
-  rm -f -- "$LEGACY"
+  [[ -n "$KIND" ]] || {
+    echo 'Sushi 51+ was not found or its plugin-api-1 could not be verified.' >&2
+    exit 1
+  }
 fi
-# If the user enabled the v7 host-spawn bridge, explicitly revoke that permission.
-# Avoid any change when no such user override exists.
-OVERRIDES="$(flatpak override --user --show "$APP" 2>/dev/null || true)"
-if grep -Eq '^SUSHI_LAB_REAL_OFFICE=' <<< "$OVERRIDES"; then
-  flatpak override --user --unset-env=SUSHI_LAB_REAL_OFFICE "$APP"
-  if grep -Eq '^org\.freedesktop\.Flatpak=talk$' <<< "$OVERRIDES"; then
-    flatpak override --user --no-talk-name=org.freedesktop.Flatpak "$APP"
+
+case "$KIND" in
+  flatpak)
+    APP_DATA="$HOME/.var/app/$APP/data"
+    DATA_ROOT="$APP_DATA/sushi"
+    MIME_BASE="$APP_DATA/mime"
+    ;;
+  native)
+    APP_DATA=''
+    DATA_ROOT="$HOST_DATA/sushi"
+    MIME_BASE="$HOST_DATA/mime"
+    ;;
+esac
+PLUGIN_DIR="$DATA_ROOT/plugins-1"
+MIME_TARGET="$MIME_BASE/packages/sashimi.xml"
+
+installed_hash() {
+  awk -v category="$1" -v path="$2" \
+    '$1 == category && $2 == path {print $3; exit}' "$STATE"
+}
+
+matches_hash() {
+  local path="$1" expected="$2" actual
+  [[ -f "$path" && ! -L "$path" && -n "$expected" ]] || return 1
+  actual="$(sha256sum -- "$path" | awk '{print $1}')"
+  [[ "$actual" == "$expected" ]]
+}
+
+check_destination() {
+  local category="$1" relative="$2" path="$3" source="$4" expected current
+  if [[ "$ACTIVE" == 1 ]]; then
+    expected="$(installed_hash "$category" "$relative")"
+    current="$(sha256sum -- "$source" | awk '{print $1}')"
+    if [[ -e "$path" || -L "$path" ]] &&
+        ! matches_hash "$path" "$expected" && ! matches_hash "$path" "$current"; then
+      echo "Preserved changed file; resolve it before reinstalling: $path" >&2
+      exit 1
+    fi
+  elif [[ -e "$path" || -L "$path" ]]; then
+    echo "Preserved unowned file; cannot install over it: $path" >&2
+    exit 1
   fi
-  echo 'Disabled the optional v7 LibreOffice host bridge.'
+}
+
+for index in "${!PLUGIN_FILES[@]}"; do
+  check_destination plugin "${PLUGIN_FILES[$index]}" \
+    "$PLUGIN_DIR/${PLUGIN_FILES[$index]}" "${SOURCES[$index]}"
+done
+check_destination mime sashimi.xml "$MIME_TARGET" "$ROOT/mime/sashimi.xml"
+if [[ "$ACTIVE" == 0 && -e "$PLUGIN_DIR/sashimi-data-preview" ]]; then
+  echo "Preserved existing directory; cannot install Sashimi helpers: $PLUGIN_DIR/sashimi-data-preview" >&2
+  exit 1
 fi
-{
-  printf '%s %s\n' "$SLOT" "$SERIES"
-  for part in table document; do
-    printf 'lab-%s-preview.js %s\n' "$part" "$(sha256sum "$ROOT/dist/bioinfo-$part-$SERIES.js" | awk '{print $1}')"
-  done
-  printf 'sushi-bioinfo-preview.xml %s\n' "$(sha256sum "$ROOT/mime/sushi-bioinfo-preview.xml" | awk '{print $1}')"
-} > "$BACKUP/.installed.tmp"
-mv -f -- "$BACKUP/.installed.tmp" "$BACKUP/.installed"
-rm -f -- "$BACKUP/.uninstalled"
-echo "Sushi Bioinfo Preview installed for Sushi $VERSION ($SLOT)."
-echo "Restart: flatpak kill $APP 2>/dev/null || true"
+
+mkdir -p "$STATE_ROOT" "$BACKUP" "$PLUGIN_DIR" "$MIME_BASE/packages"
+
+write_state() {
+  local temp="$STATE.tmp"
+  {
+    printf 'kind %s\n' "$KIND"
+    for index in "${!PLUGIN_FILES[@]}"; do
+      printf 'plugin %s %s\n' "${PLUGIN_FILES[$index]}" \
+        "$(sha256sum -- "${SOURCES[$index]}" | awk '{print $1}')"
+    done
+    printf 'mime sashimi.xml %s\n' "$(sha256sum -- "$ROOT/mime/sashimi.xml" | awk '{print $1}')"
+  } > "$temp"
+  mv -f -- "$temp" "$STATE"
+}
+
+[[ "$ACTIVE" == 1 ]] || write_state
+for index in "${!PLUGIN_FILES[@]}"; do
+  destination="$PLUGIN_DIR/${PLUGIN_FILES[$index]}"
+  mkdir -p "$(dirname -- "$destination")"
+  install -m 0644 "${SOURCES[$index]}" "$destination"
+done
+install -m 0644 "$ROOT/mime/sashimi.xml" "$MIME_TARGET"
+[[ "$ACTIVE" == 0 ]] || write_state
+if [[ "$KIND" == flatpak ]]; then
+  XDG_DATA_HOME="$APP_DATA" update-mime-database "$MIME_BASE"
+else
+  XDG_DATA_HOME="$HOST_DATA" update-mime-database "$MIME_BASE"
+fi
+echo "Sashimi installed for Sushi 51+ ($KIND). Restart Sushi to apply."

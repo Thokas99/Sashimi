@@ -1,5 +1,5 @@
 track name="illustrative_peaks" description="Synthetic BED intervals"
-chr1	10000	10150	peak_001	580	+
-chr2	25000	25120	peak_002	920	-
-chr7	55000	55190	peak_003	710	.
-chr17	90000	90250	peak_004	400	+
+synthetic_chr1	10000	10150	peak_demo_001	580	+
+synthetic_chr2	25000	25120	peak_demo_002	920	-
+synthetic_chr3	55000	55190	peak_demo_003	710	.
+synthetic_chr4	90000	90250	peak_demo_004	400	+

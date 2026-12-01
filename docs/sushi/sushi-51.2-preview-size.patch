@@ -1,0 +1,63 @@
+--- mainWindow.js
++++ mainWindow.js
+@@ -28,8 +28,8 @@
+
+ const MIN_WIDTH = 340;
+ const MIN_HEIGHT = 294;
+-const WINDOW_MAX_PERCENT_W = 0.5;
+-const WINDOW_MAX_PERCENT_H = 0.5;
++// shortcut: this copy tracks Sushi 51.2; refresh it if upstream changes MainWindow.
++const WINDOW_MONITOR_FRACTION = 0.70;
+ const ACCEPTABLE_USER_ACTION_DELAY_IN_MS = 200;
+
+ export class MainWindow extends Adw.ApplicationWindow {
+@@ -174,21 +174,23 @@
+     }
+
+     /** @returns {[number, number]} */
+-    #getMaxSize = () => {
++    #getPreviewSize = () => {
+         const display = Gdk.Display.get_default();
+         const surface = this.get_surface();
+-        const monitor = display.get_monitor_at_surface(surface);
+-        const geometry = monitor.get_geometry();
++        const monitor = display && surface ? display.get_monitor_at_surface(surface) : null;
++        const fallbackMonitor = display?.get_monitors().get_item(0) ?? null;
++        const geometry = (monitor ?? fallbackMonitor)?.get_geometry() ??
++            {width: 1600, height: 900};
+
+         // Sanitize unexpected values
+         if (geometry.width > 100_000)
+-            geometry.width = 800;
++            geometry.width = 1600;
+         if (geometry.height > 100_000)
+-            geometry.height = 800;
++            geometry.height = 900;
+
+         return [
+-            Math.floor(geometry.width * WINDOW_MAX_PERCENT_W),
+-            Math.floor(geometry.height * WINDOW_MAX_PERCENT_H),
++            Math.floor(geometry.width * WINDOW_MONITOR_FRACTION),
++            Math.floor(geometry.height * WINDOW_MONITOR_FRACTION),
+         ];
+     };
+
+@@ -196,8 +198,8 @@
+         if (this.#scaledByUser)
+             return;
+
+-        const [_, nat] = this.get_preferred_size();
+-        this.#setDefaultSize(nat.width, nat.height);
++        const [width, height] = this.#getPreviewSize();
++        this.#setDefaultSize(width, height);
+     }
+
+     #checkScaledByUser = () => {
+@@ -292,7 +294,7 @@
+     #embedRenderer() {
+         this.#spinnerDelayId.remove();
+
+-        const stackWidget = new RendererWrapper(this.#renderer, this.#getMaxSize, this._hoverManager);
++        const stackWidget = new RendererWrapper(this.#renderer, this.#getPreviewSize, this._hoverManager);
+         this._mainStack.add_child(stackWidget);
+         this.#setDisplayedWidget(stackWidget);

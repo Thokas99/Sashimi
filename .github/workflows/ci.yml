@@ -15,14 +15,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - name: Install pinned JavaScript build and parser dependencies
-        run: npm ci
       - name: Install GTK smoke-test dependencies
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y gjs gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 xvfb
-      - name: Run tests and reproducibility checks
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y gjs gir1.2-gtk-4.0 gir1.2-adw-1 shared-mime-info xvfb
+      - name: Run tests
         env:
-          SUSHI_GTK_SMOKE_REQUIRED: '1'
+          SASHIMI_GTK_SMOKE_REQUIRED: '1'
         run: npm test

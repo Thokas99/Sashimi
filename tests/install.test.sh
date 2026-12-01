@@ -1,172 +1,223 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+APP=org.gnome.NautilusPreviewer
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 
-make_home() {
-  local home="$1" version="$2"
-  mkdir -p "$home/.var/app/org.gnome.NautilusPreviewer/data" \
-    "$home/.local/share/mime/packages" "$tmp/bin"
-  cat > "$tmp/bin/flatpak" <<EOF
-#!/bin/bash
-case "\$1" in
-  info) exit 0;;
-  list) printf 'org.gnome.NautilusPreviewer\\t$version\\n';;
-  override) exit 0;;
+make_tools() {
+  local home="$1"
+  mkdir -p "$home/bin" "$home/.local/share/mime/packages"
+  cat > "$home/bin/flatpak" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  info) [[ "${FAKE_FLATPAK:-0}" == 1 ]];;
+  list) [[ "${FAKE_FLATPAK:-0}" == 1 ]] && printf 'org.gnome.NautilusPreviewer\t%s\n' "${FAKE_FLATPAK_VERSION:-51.0}";;
 esac
 EOF
-  printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/update-mime-database"
-  chmod +x "$tmp/bin/flatpak" "$tmp/bin/update-mime-database"
+  cat > "$home/bin/update-mime-database" <<'EOF'
+#!/usr/bin/env bash
+test -d "$1"
+[[ "${XDG_DATA_HOME:-}" == "$(dirname -- "$1")" ]]
+EOF
+  chmod +x "$home/bin/flatpak" "$home/bin/update-mime-database"
 }
 
-for version in 50.0 51.1; do
-  home="$tmp/home-$version"
-  make_home "$home" "$version"
-  slot=viewers; other=plugins-1
-  [[ $version == 51.1 ]] && { slot=plugins-1; other=viewers; }
-  data="$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
-  mkdir -p "$data/$slot" "$data/$other"
-  printf 'previous active table' > "$data/$slot/lab-table-preview.js"
-  printf 'previous inactive office' > "$data/$other/lab-office-preview.js"
-  printf 'symlink target data' > "$home/document-target"
-  ln -s "$home/document-target" "$data/$slot/lab-document-preview.js"
-  printf 'legacy MIME' > "$home/.local/share/mime/packages/sushi-lab-preview.xml"
-  printf 'user MIME' > "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
+run_install() {
+  local home="$1" xdg="$2" data_dirs="$3"
+  shift 3
+  env HOME="$home" XDG_DATA_HOME="$xdg" XDG_DATA_DIRS="$data_dirs" PATH="$home/bin:$PATH" \
+    "$@" bash "$ROOT/install.sh"
+}
 
-  (HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-  active="$data/$slot"
-  test -s "$active/lab-table-preview.js"
-  test ! -e "$active/lab-office-preview.js"
-  test -s "$active/lab-document-preview.js"
-  [[ $(cat "$home/document-target") == 'symlink target data' ]]
-  test ! -e "$data/$other/lab-office-preview.js"
-  test -e "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
-  test ! -e "$home/.local/share/mime/packages/sushi-lab-preview.xml"
-  # Reinstallation must not replace the original recovery copies.
-  (HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-  (HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-  [[ $(cat "$active/lab-table-preview.js") == 'previous active table' ]]
-  [[ $(cat "$data/$other/lab-office-preview.js") == 'previous inactive office' ]]
-  test -L "$active/lab-document-preview.js"
-  [[ $(readlink "$active/lab-document-preview.js") == "$home/document-target" ]]
-  [[ $(cat "$home/.local/share/mime/packages/sushi-lab-preview.xml") == 'legacy MIME' ]]
-  [[ $(cat "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml") == 'user MIME' ]]
-done
+run_uninstall() {
+  local home="$1" xdg="$2" data_dirs="$3"
+  shift 3
+  env HOME="$home" XDG_DATA_HOME="$xdg" XDG_DATA_DIRS="$data_dirs" PATH="$home/bin:$PATH" \
+    "$@" bash "$ROOT/uninstall.sh"
+}
 
-# Uninstall preserves files changed by the user after installation.
-home="$tmp/changed"
-make_home "$home" 51.1
-data="$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-printf 'user edit' > "$data/plugins-1/lab-table-preview.js"
-printf 'user MIME edit' > "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-[[ $(cat "$data/plugins-1/lab-table-preview.js") == 'user edit' ]]
-[[ $(cat "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml") == 'user MIME edit' ]]
+home="$tmp/flatpak"
+xdg="$home/.local/share"
+make_tools "$home"
+appdata="$home/.var/app/$APP/data"
+mkdir -p "$appdata"
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+plugins="$appdata/sushi/plugins-1"
+test -s "$plugins/sashimi-data-preview.js"
+test -s "$plugins/sashimi-data-preview/renderer.js"
+test -s "$plugins/sashimi-data-preview/parser.js"
+test -s "$plugins/sashimi-data-preview/formats.js"
+test -s "$appdata/mime/packages/sashimi.xml"
+test ! -e "$xdg/mime/packages/sashimi.xml"
+printf 'unrelated plugin\n' > "$plugins/other.js"
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+test -s "$plugins/sashimi-data-preview.js"
+test -s "$plugins/other.js"
+run_uninstall "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+test ! -e "$plugins/sashimi-data-preview.js"
+test -s "$plugins/other.js"
+test ! -e "$appdata/mime/packages/sashimi.xml"
 
-# A fresh install after uninstall snapshots the then-current files, not stale backups.
-home="$tmp/rebased-backup"
-make_home "$home" 51.1
-data="$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
-mkdir -p "$data/plugins-1" "$data/viewers"
-printf 'first prior table' > "$data/plugins-1/lab-table-preview.js"
-printf 'prior inactive office' > "$data/viewers/lab-office-preview.js"
-printf 'first prior MIME' > "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-printf 'updated prior table' > "$data/plugins-1/lab-table-preview.js"
-rm "$data/viewers/lab-office-preview.js"
-printf 'updated prior MIME' > "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-[[ $(cat "$data/plugins-1/lab-table-preview.js") == 'updated prior table' ]]
-test ! -e "$data/viewers/lab-office-preview.js"
-[[ $(cat "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml") == 'updated prior MIME' ]]
+# An existing unowned entry is preserved and blocks installation.
+printf 'user plugin\n' > "$plugins/sashimi-data-preview.js"
+if run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2 >/dev/null 2>&1; then
+  echo 'installer replaced an unowned plugin' >&2; exit 1
+fi
+[[ $(cat "$plugins/sashimi-data-preview.js") == 'user plugin' ]]
+rm "$plugins/sashimi-data-preview.js"
 
-# Host MIME registration follows XDG_DATA_HOME when configured.
-home="$tmp/custom-xdg"
+# Native Sushi is accepted only when its installed resource exposes plugin-api-1.
+home="$tmp/native"
 xdg="$home/custom-data"
-make_home "$home" 51.1
-mkdir -p "$xdg/mime/packages"
-printf 'custom MIME' > "$xdg/mime/packages/sushi-bioinfo-preview.xml"
-(HOME="$home" XDG_DATA_HOME="$xdg" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-test -e "$xdg/mime/packages/sushi-bioinfo-preview.xml"
-test ! -e "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
-(HOME="$home" XDG_DATA_HOME="$xdg" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-[[ $(cat "$xdg/mime/packages/sushi-bioinfo-preview.xml") == 'custom MIME' ]]
-
-# The obsolete v7 permission is revoked only when its environment override exists.
-home="$tmp/legacy-bridge"
-make_home "$home" 51.1
-cat > "$tmp/bin/flatpak" <<'EOF'
-#!/bin/bash
-case "$1" in
-  info) exit 0;;
-  list) printf 'org.gnome.NautilusPreviewer\t51.1\n';;
-  override)
-    if [[ "$2" == --user && "$3" == --show ]]; then
-      printf 'SUSHI_LAB_REAL_OFFICE=1\norg.freedesktop.Flatpak=talk\norg.freedesktop.DBus=session\n'
-    else
-      printf '%s\n' "$*" >> "$HOME/override.log"
-    fi
-    ;;
-esac
+make_tools "$home"
+mkdir -p "$home/native/share/sushi" "$home/bin"
+touch "$home/native/share/sushi/org.gnome.NautilusPreviewer.src.gresource"
+cat > "$home/bin/sushi" <<'EOF'
+#!/usr/bin/env bash
+exit 0
 EOF
-chmod +x "$tmp/bin/flatpak"
-legacy="$home/.local/share/sushi-lab-preview/office-pdf-host.py"
-mkdir -p "$(dirname "$legacy")"
-printf '# old sushi-lab-lo bridge\n' > "$legacy"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-test ! -e "$legacy"
-grep -Fq -- '--unset-env=SUSHI_LAB_REAL_OFFICE' "$home/override.log"
-grep -Fq -- '--no-talk-name=org.freedesktop.Flatpak' "$home/override.log"
-! grep -Fq -- 'org.freedesktop.DBus' "$home/override.log"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-test -e "$legacy"
+cat > "$home/bin/gresource" <<'EOF'
+#!/usr/bin/env bash
+printf '/org/gnome/NautilusPreviewer/plugin-api-1.js\n'
+EOF
+chmod +x "$home/bin/sushi" "$home/bin/gresource"
+run_install "$home" "$xdg" "$home/native/share" FAKE_FLATPAK=0
+test -s "$xdg/sushi/plugins-1/sashimi-data-preview.js"
+test -s "$xdg/mime/packages/sashimi.xml"
+run_uninstall "$home" "$xdg" "$home/native/share" FAKE_FLATPAK=0
+test ! -e "$xdg/sushi/plugins-1/sashimi-data-preview.js"
+test ! -e "$xdg/mime/packages/sashimi.xml"
 
-# A missing MIME source also fails before touching user data.
-copy="$tmp/copy-no-mime"
-mkdir -p "$copy"
-cp -R "$ROOT/dist" "$ROOT/mime" "$copy/"
-cp "$ROOT/install.sh" "$copy/"
-rm "$copy/mime/sushi-bioinfo-preview.xml"
-home="$tmp/missing-mime"
-make_home "$home" 51.1
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$copy/install.sh") >/dev/null 2>&1 && exit 1
-test ! -e "$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
+# User edits after install survive uninstall.
+home="$tmp/changed"
+xdg="$home/.local/share"
+make_tools "$home"
+mkdir -p "$home/.var/app/$APP/data"
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.1
+printf 'user edit\n' > "$home/.var/app/$APP/data/sushi/plugins-1/sashimi-data-preview.js"
+run_uninstall "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.1
+[[ $(cat "$home/.var/app/$APP/data/sushi/plugins-1/sashimi-data-preview.js") == 'user edit' ]]
 
-# Existing prototype backups without the new state file are treated as recovery data.
-home="$tmp/legacy-backup"
-make_home "$home" 50.0
-data="$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
-backup="$data/bioinfo-preview-backup"
-mkdir -p "$data/viewers" "$backup"
-printf 'older prototype' > "$data/viewers/lab-table-preview.js"
-printf 'original before prototype' > "$backup/viewers-lab-table-preview.js"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/install.sh") >/dev/null
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-[[ $(cat "$data/viewers/lab-table-preview.js") == 'original before prototype' ]]
+# Existing files and backups from an older install remain untouched.
+home="$tmp/legacy-files"
+xdg="$home/.local/share"
+make_tools "$home"
+appdata="$home/.var/app/$APP/data"
+old="$appdata/sushi"
+backup="$old/bioinfo-preview-backup"
+mkdir -p "$old/plugins-1" "$backup" "$appdata/mime/packages" "$xdg/mime/packages"
+printf 'installed legacy table\n' > "$old/plugins-1/lab-table-preview.js"
+printf 'installed legacy document\n' > "$old/plugins-1/lab-document-preview.js"
+printf 'legacy project MIME\n' > "$appdata/mime/packages/sushi-bioinfo-preview.xml"
+printf 'legacy project MIME\n' > "$xdg/mime/packages/sushi-bioinfo-preview.xml"
+printf 'saved legacy table\n' > "$backup/plugins-1-lab-table-preview.js"
+printf 'saved legacy document\n' > "$backup/plugins-1-lab-document-preview.js"
+printf 'saved host MIME\n' > "$backup/host-existing-mime.xml"
+cp "$old/plugins-1/lab-table-preview.js" "$tmp/expected-legacy-table"
+cp "$old/plugins-1/lab-document-preview.js" "$tmp/expected-legacy-document"
+cp "$appdata/mime/packages/sushi-bioinfo-preview.xml" "$tmp/expected-legacy-flatpak-mime"
+cp "$xdg/mime/packages/sushi-bioinfo-preview.xml" "$tmp/expected-legacy-host-mime"
+cp "$backup/plugins-1-lab-table-preview.js" "$tmp/expected-saved-table"
+cp "$backup/plugins-1-lab-document-preview.js" "$tmp/expected-saved-document"
+cp "$backup/host-existing-mime.xml" "$tmp/expected-saved-host-mime"
+table_hash="$(sha256sum "$old/plugins-1/lab-table-preview.js" | cut -d' ' -f1)"
+document_hash="$(sha256sum "$old/plugins-1/lab-document-preview.js" | cut -d' ' -f1)"
+mime_hash="$(sha256sum "$appdata/mime/packages/sushi-bioinfo-preview.xml" | cut -d' ' -f1)"
+printf 'plugins-1 51\nlab-table-preview.js %s\nlab-document-preview.js %s\nsushi-bioinfo-preview.xml %s\n' \
+  "$table_hash" "$document_hash" "$mime_hash" > "$backup/.installed"
+cp "$backup/.installed" "$tmp/legacy-installed-record"
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+cmp -s "$old/plugins-1/lab-table-preview.js" "$tmp/expected-legacy-table"
+cmp -s "$old/plugins-1/lab-document-preview.js" "$tmp/expected-legacy-document"
+cmp -s "$appdata/mime/packages/sushi-bioinfo-preview.xml" "$tmp/expected-legacy-flatpak-mime"
+cmp -s "$xdg/mime/packages/sushi-bioinfo-preview.xml" "$tmp/expected-legacy-host-mime"
+cmp -s "$backup/.installed" "$tmp/legacy-installed-record"
+cmp -s "$backup/plugins-1-lab-table-preview.js" "$tmp/expected-saved-table"
+cmp -s "$backup/plugins-1-lab-document-preview.js" "$tmp/expected-saved-document"
+cmp -s "$backup/host-existing-mime.xml" "$tmp/expected-saved-host-mime"
+test ! -e "$backup/.migrated"
+run_uninstall "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+cmp -s "$old/plugins-1/lab-table-preview.js" "$tmp/expected-legacy-table"
+cmp -s "$old/plugins-1/lab-document-preview.js" "$tmp/expected-legacy-document"
+cmp -s "$appdata/mime/packages/sushi-bioinfo-preview.xml" "$tmp/expected-legacy-flatpak-mime"
+cmp -s "$xdg/mime/packages/sushi-bioinfo-preview.xml" "$tmp/expected-legacy-host-mime"
+cmp -s "$backup/.installed" "$tmp/legacy-installed-record"
+cmp -s "$backup/plugins-1-lab-table-preview.js" "$tmp/expected-saved-table"
+cmp -s "$backup/plugins-1-lab-document-preview.js" "$tmp/expected-saved-document"
+cmp -s "$backup/host-existing-mime.xml" "$tmp/expected-saved-host-mime"
+test ! -e "$backup/.migrated"
 
-# An uninstaller without its installation record must leave same-named user files alone.
-home="$tmp/no-record"
-make_home "$home" 51.1
-data="$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
-mkdir -p "$data/plugins-1"
-printf 'unrelated user file' > "$data/plugins-1/lab-table-preview.js"
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$ROOT/uninstall.sh") >/dev/null
-[[ $(cat "$data/plugins-1/lab-table-preview.js") == 'unrelated user file' ]]
+# An existing installation must still reject Sushi 50 after a downgrade.
+home="$tmp/downgraded-sushi"
+xdg="$home/.local/share"
+make_tools "$home"
+mkdir -p "$home/.var/app/$APP/data"
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+appdata="$home/.var/app/$APP/data"
+installed_plugin="$appdata/sushi/plugins-1/sashimi-data-preview.js"
+installed_mime="$appdata/mime/packages/sashimi.xml"
+cp "$installed_plugin" "$tmp/downgrade-expected-plugin"
+cp "$installed_mime" "$tmp/downgrade-expected-mime"
+cp "$xdg/sashimi/installed" "$tmp/downgrade-expected-state"
+if run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=50.0 >/dev/null 2>&1; then
+  echo 'installer accepted an existing installation after downgrade to Sushi 50' >&2; exit 1
+fi
+cmp -s "$installed_plugin" "$tmp/downgrade-expected-plugin"
+cmp -s "$installed_mime" "$tmp/downgrade-expected-mime"
+cmp -s "$xdg/sashimi/installed" "$tmp/downgrade-expected-state"
+run_uninstall "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=50.0
+test ! -e "$installed_plugin"
+test ! -e "$installed_mime"
 
-# Missing distribution input is rejected before app data or MIME files change.
-copy="$tmp/copy"
-mkdir -p "$copy"
-cp -R "$ROOT/dist" "$ROOT/mime" "$copy/"
-cp "$ROOT/install.sh" "$copy/"
-rm "$copy/dist/bioinfo-document-51.js"
-home="$tmp/missing"
-make_home "$home" 51.1
-(HOME="$home" XDG_DATA_HOME="$home/.local/share" PATH="$tmp/bin:$PATH" bash "$copy/install.sh") >/dev/null 2>&1 && exit 1
-test ! -e "$home/.var/app/org.gnome.NautilusPreviewer/data/sushi"
-test ! -e "$home/.local/share/mime/packages/sushi-bioinfo-preview.xml"
+# An interrupted source update can be retried without accepting other edits.
+home="$tmp/interrupted-update"
+xdg="$home/.local/share"
+make_tools "$home"
+repo="$tmp/update-repo"
+mkdir -p "$repo/src/sashimi-data-preview" "$repo/mime"
+cp "$ROOT/install.sh" "$repo/install.sh"
+cp "$ROOT/uninstall.sh" "$repo/uninstall.sh"
+cp "$ROOT/mime/sashimi.xml" "$repo/mime/sashimi.xml"
+cp "$ROOT/src/sashimi.js" "$repo/src/sashimi.js"
+cp "$ROOT/src/sashimi-data-preview/"*.js "$repo/src/sashimi-data-preview/"
+cat > "$home/bin/install" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${FAIL_INSTALL_AFTER_FIRST:-0}" == 1 ]]; then
+  call_count=0
+  [[ ! -f "$INSTALL_COUNT_FILE" ]] || read -r call_count < "$INSTALL_COUNT_FILE"
+  call_count=$((call_count + 1))
+  printf '%s\n' "$call_count" > "$INSTALL_COUNT_FILE"
+  if (( call_count > 1 )); then
+    echo 'simulated install interruption' >&2
+    exit 1
+  fi
+fi
+exec /usr/bin/install "$@"
+EOF
+chmod +x "$home/bin/install"
+original_root="$ROOT"
+ROOT="$repo"
+mkdir -p "$home/.var/app/$APP/data"
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+printf '\n// source update\n' >> "$repo/src/sashimi.js"
+if run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2 \
+    FAIL_INSTALL_AFTER_FIRST=1 INSTALL_COUNT_FILE="$tmp/install-count" >/dev/null 2>&1; then
+  echo 'installer did not stop at the simulated partial update' >&2; exit 1
+fi
+run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+cmp -s "$repo/src/sashimi.js" "$home/.var/app/$APP/data/sushi/plugins-1/sashimi-data-preview.js"
+run_uninstall "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=51.2
+ROOT="$original_root"
 
-echo 'Install, reinstall, uninstall restoration, user-file preservation and preflight tests passed.'
+# Sushi 50 is never modified.
+home="$tmp/old-sushi"
+xdg="$home/.local/share"
+make_tools "$home"
+mkdir -p "$home/.var/app/$APP/data"
+if run_install "$home" "$xdg" '' FAKE_FLATPAK=1 FAKE_FLATPAK_VERSION=50.0 >/dev/null 2>&1; then
+  echo 'installer accepted GTK3 Sushi' >&2; exit 1
+fi
+test ! -e "$home/.var/app/$APP/data/sushi/plugins-1/sashimi-data-preview.js"
+
+echo 'Flatpak/native install, idempotence, and user-file safety passed.'
